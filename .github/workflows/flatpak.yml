@@ -226,7 +226,7 @@ jobs:
       - name: Install repository tooling
         run: |
           sudo apt-get update
-          sudo apt-get install -y flatpak gpg ostree rsync
+          sudo apt-get install -y flatpak gpg ostree
 
       - name: Download architecture repositories
         uses: actions/download-artifact@v4
@@ -339,6 +339,7 @@ jobs:
         shell: bash
         env:
           FLATPAK_PUBLISH_TOKEN: ${{ secrets.FLATPAK_PUBLISH_TOKEN }}
+          FLATPAK_GPG_KEY_ID: ${{ secrets.FLATPAK_GPG_KEY_ID }}
         run: |
           set -euo pipefail
 
@@ -355,16 +356,45 @@ jobs:
             "${publish_dir}"
 
           if [[ "${CHANNEL}" == "testing" ]]; then
-            mkdir -p "${publish_dir}/testing"
-            rsync -a --delete repo/ "${publish_dir}/testing/"
+            channel_repo="${publish_dir}/testing"
           else
-            rsync -a \
-              --delete \
-              --exclude=.git/ \
-              --exclude=.nojekyll \
-              --exclude=testing/ \
-              repo/ "${publish_dir}/"
+            channel_repo="${publish_dir}"
           fi
+
+          if [[ ! -f "${channel_repo}/config" ]]; then
+            mkdir -p "${channel_repo}"
+            ostree --repo="${channel_repo}" init --mode=archive-z2
+          fi
+
+          imported_refs=0
+          while IFS= read -r ref; do
+            if [[ "${ref}" == app/"${APP_ID}"/* || "${ref}" == runtime/"${APP_ID}".* ]]; then
+              ostree --repo="${channel_repo}" pull-local repo "${ref}"
+              imported_refs=$((imported_refs + 1))
+            fi
+          done < <(ostree --repo=repo refs)
+
+          if [[ "${imported_refs}" -eq 0 ]]; then
+            echo "::error::No ${APP_ID} refs were found in the assembled repository"
+            exit 1
+          fi
+
+          flatpak build-update-repo \
+            --generate-static-deltas \
+            --prune \
+            --gpg-sign="${FLATPAK_GPG_KEY_ID}" \
+            "${channel_repo}"
+
+          gpg_key="$(gpg --armor --export "${FLATPAK_GPG_KEY_ID}" | base64 -w0)"
+          python3 build-aux/render-flatpakrepo.py \
+            --template "${FLATPAKREPO_TEMPLATE}" \
+            --output "${channel_repo}/${FLATPAKREPO_FILE}" \
+            --repo-url "${FLATPAK_REPO_URL}" \
+            --gpg-key "${gpg_key}" \
+            --no-gpg-verify false
+
+          echo "Published refs for ${APP_ID}:"
+          ostree --repo="${channel_repo}" refs | sort
           touch "${publish_dir}/.nojekyll"
 
           git -C "${publish_dir}" config user.name "github-actions[bot]"
@@ -374,5 +404,5 @@ jobs:
             echo "The ${CHANNEL} Flatpak repository is already current."
             exit 0
           fi
-          git -C "${publish_dir}" commit -m "Publish ${CHANNEL} Flatpak repo for ${GITHUB_SHA}"
+          git -C "${publish_dir}" commit -m "Publish ${APP_ID} to ${CHANNEL} for ${GITHUB_SHA}"
           git -C "${publish_dir}" push origin gh-pages

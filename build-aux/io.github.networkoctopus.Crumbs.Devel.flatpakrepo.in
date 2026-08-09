@@ -2,9 +2,8 @@
 Title=networkoctopus Testing Flatpaks
 Name=networkoctopus-testing
 Url=@REPO_URL@
-Homepage=https://github.com/networkoctopus/Crumbs
-Comment=Testing builds published by networkoctopus
-Description=Pre-release Flatpak builds for testing before production.
-Icon=https://raw.githubusercontent.com/networkoctopus/Crumbs/main/data/icons/hicolor/scalable/apps/io.github.networkoctopus.Crumbs.svg
+Homepage=https://github.com/networkoctopus
+Comment=Testing Flatpak applications published by networkoctopus
+Description=Pre-release Flatpak applications for testing before production.
 GPGKey=@GPG_KEY@
 NoGPGVerify=@NO_GPG_VERIFY@

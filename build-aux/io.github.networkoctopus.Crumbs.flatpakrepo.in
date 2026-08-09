@@ -1,10 +1,9 @@
 [Flatpak Repo]
-Title=Flatpaks
+Title=networkoctopus Flatpaks
 Name=networkoctopus
 Url=@REPO_URL@
-Homepage=https://github.com/networkoctopus/Crumbs
-Comment=networkoctopus Flatpak repository
-Description=Flatpak builds published by networkoctopus.
-Icon=https://raw.githubusercontent.com/networkoctopus/Crumbs/main/data/icons/hicolor/scalable/apps/io.github.networkoctopus.Crumbs.svg
+Homepage=https://github.com/networkoctopus
+Comment=Stable Flatpak applications published by networkoctopus
+Description=Stable Flatpak applications maintained by networkoctopus.
 GPGKey=@GPG_KEY@
 NoGPGVerify=@NO_GPG_VERIFY@

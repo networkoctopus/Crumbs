@@ -1,4 +1,7 @@
-use secret_service::{EncryptionType, blocking::SecretService};
+use secret_service::{
+    EncryptionType,
+    blocking::{Collection, Item, SecretService},
+};
 use std::collections::HashMap;
 use std::error::Error;
 use std::fmt;
@@ -32,15 +35,26 @@ impl SecretStore {
         }
         let service = SecretService::connect(EncryptionType::Dh)?;
         let collection = service.get_default_collection()?;
-        collection.ensure_unlocked()?;
+        unlock_collection(&collection)?;
         let label = format!("{APPLICATION_NAME} password for {server_name}");
         let attributes = password_attributes(server_name, repository);
-        let existing_items = collection.search_items(attributes.clone())?;
-        if let Some(item) = existing_items.first() {
-            item.ensure_unlocked()?;
-            item.set_label(&label)?;
-            item.set_secret(password.as_bytes(), "text/plain")?;
-        } else {
+
+        // CreateItem with replace=true is the Secret Service operation for atomically
+        // updating an item with matching attributes. It avoids modifying a possibly
+        // locked existing item one property at a time.
+        if let Err(error) = collection.create_item(
+            &label,
+            attributes.clone(),
+            password.as_bytes(),
+            true,
+            "text/plain",
+        ) {
+            // A Secret Service may relock a collection at any time. Retry once if
+            // that happened between unlocking it and storing the item.
+            if !collection.is_locked()? {
+                return Err(error.into());
+            }
+            unlock_collection(&collection)?;
             collection.create_item(&label, attributes, password.as_bytes(), true, "text/plain")?;
         }
         Ok(())
@@ -62,7 +76,17 @@ impl SecretStore {
                 .unlocked;
         }
         if let Some(item) = items.first() {
-            let secret = item.get_secret()?;
+            unlock_item(item)?;
+            let secret = match item.get_secret() {
+                Ok(secret) => secret,
+                Err(error) => {
+                    if !item.is_locked()? {
+                        return Err(error.into());
+                    }
+                    unlock_item(item)?;
+                    item.get_secret()?
+                }
+            };
             return String::from_utf8(secret)
                 .map(Some)
                 .map_err(|error| SecretError::Utf8(error.to_string()));
@@ -78,10 +102,31 @@ impl SecretStore {
         let service = SecretService::connect(EncryptionType::Dh)?;
         let search = service.search_items(password_attributes(server_name, repository))?;
         for item in search.unlocked.into_iter().chain(search.locked.into_iter()) {
-            item.delete()?;
+            unlock_item(&item)?;
+            if let Err(error) = item.delete() {
+                if !item.is_locked()? {
+                    return Err(error.into());
+                }
+                unlock_item(&item)?;
+                item.delete()?;
+            }
         }
         Ok(())
     }
+}
+
+fn unlock_collection(collection: &Collection<'_>) -> Result<(), secret_service::Error> {
+    if collection.is_locked()? {
+        collection.unlock()?;
+    }
+    collection.ensure_unlocked()
+}
+
+fn unlock_item(item: &Item<'_>) -> Result<(), secret_service::Error> {
+    if item.is_locked()? {
+        item.unlock()?;
+    }
+    item.ensure_unlocked()
 }
 
 fn password_attributes<'a>(server_name: &'a str, repository: &'a str) -> HashMap<&'a str, &'a str> {

@@ -25,8 +25,8 @@ repository; the repository identity is not app-specific.
    Actions secrets.
 
    ```bash
-   gpg --quick-generate-key "Crumbs Flatpak <flatpak@networkoctopus.com>" ed25519 sign 2y
-   gpg --list-secret-keys --keyid-format=long "Crumbs Flatpak"
+   gpg --quick-generate-key "networkoctopus Flatpaks <flatpak@networkoctopus.com>" ed25519 sign 2y
+   gpg --list-secret-keys --keyid-format=long "networkoctopus Flatpaks"
    ```
 
    Copy the long key ID or fingerprint from the `sec` line.
@@ -44,16 +44,17 @@ repository; the repository identity is not app-specific.
    Then add the signing key secrets.
 
    ```bash
-   gpg --armor --export-secret-keys YOUR_KEY_ID > crumbs-flatpak-private.asc
-   gh secret set FLATPAK_GPG_PRIVATE_KEY < crumbs-flatpak-private.asc
+   gpg --armor --export-secret-keys YOUR_KEY_ID > networkoctopus-flatpak-private.asc
+   gh secret set FLATPAK_GPG_PRIVATE_KEY < networkoctopus-flatpak-private.asc
    gh secret set FLATPAK_GPG_KEY_ID --body YOUR_KEY_ID
    ```
 
    If the key has a passphrase, also add it as `FLATPAK_GPG_PASSPHRASE`. This
    is optional for a no-passphrase CI signing key.
 
-   Keep an offline backup of the private key. Delete `crumbs-flatpak-private.asc`
-   from your working directory after adding the secret.
+   Keep an offline backup of the private key. Delete
+   `networkoctopus-flatpak-private.asc` from your working directory after adding
+   the secret.
 
 4. Push to `main`.
 
@@ -131,6 +132,27 @@ flatpak update --user io.github.networkoctopus.Crumbs.Devel
 The testing remote is updated only from the `testing` Git branch. Pull requests
 also build `.Devel` bundles as downloadable Actions artifacts, but do not
 publish them to the testing remote.
+
+## Publishing more networkoctopus apps
+
+The repository descriptor deliberately identifies the publisher and channel,
+not Crumbs. Another networkoctopus application can therefore use the same
+stable and testing remotes and the same repository signing key.
+
+Each application publisher must import only its own `app/` and extension refs
+into the existing OSTree repository, then run `flatpak build-update-repo` to
+regenerate shared summary and AppStream metadata. It must not replace the
+repository directory with `rsync --delete` or a similar whole-directory copy.
+The Crumbs workflow follows this rule and preserves refs belonging to other
+applications.
+
+Git rejects a publish if another application updates `gh-pages` after the
+workflow cloned it. This is intentional: rerun the rejected job so it imports
+its refs on top of the newer repository rather than force-pushing over the
+other application's update. If publishing becomes frequent enough for these
+collisions to be common, move the final import/sign/push step into a single
+workflow owned by `networkoctopus/flatpak` and have application repositories
+submit their build artifacts to it.
 
 ## Local unsigned artifacts
 
