@@ -366,6 +366,17 @@ jobs:
             ostree --repo="${channel_repo}" init --mode=archive-z2
           fi
 
+          # Git does not preserve the empty administrative directories created
+          # by `ostree init`. Restore them after every clone before asking
+          # Flatpak to enumerate refs or generate repository metadata.
+          mkdir -p \
+            "${channel_repo}/extensions" \
+            "${channel_repo}/refs/heads" \
+            "${channel_repo}/refs/mirrors" \
+            "${channel_repo}/refs/remotes" \
+            "${channel_repo}/state" \
+            "${channel_repo}/tmp/cache"
+
           imported_refs=0
           while IFS= read -r ref; do
             if [[ "${ref}" == app/"${APP_ID}"/* || "${ref}" == runtime/"${APP_ID}".* ]]; then
