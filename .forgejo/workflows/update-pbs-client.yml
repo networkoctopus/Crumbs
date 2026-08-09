@@ -54,9 +54,11 @@ jobs:
           git add \
             THIRD_PARTY_NOTICES.md \
             build-aux/pbs-client.env \
+            build-aux/flatpak/proxmox-backup-client.yml \
             build-aux/pbs-client-path-dependencies.patch \
             build-aux/pbs-client.Cargo.lock \
             data/io.github.networkoctopus.Crumbs.metainfo.xml \
+            io.github.networkoctopus.Crumbs.yml \
             io.github.networkoctopus.Crumbs.Devel.yml
           git commit -m "Update PBS client to ${PBS_CLIENT_VERSION}"
           git push --force-with-lease origin "HEAD:refs/heads/${branch}"

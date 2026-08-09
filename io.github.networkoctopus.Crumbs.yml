@@ -1,0 +1,28 @@
+id: io.github.networkoctopus.Crumbs
+runtime: org.gnome.Platform
+runtime-version: "50"
+sdk: org.gnome.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
+command: crumbs
+
+build-options:
+  append-path: /usr/lib/sdk/rust-stable/bin
+  build-args:
+    # Development only. Flathub builds must use generated offline Cargo sources.
+    - --share=network
+
+finish-args:
+  - --share=network
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --share=ipc
+  - --filesystem=home:ro
+  - --filesystem=~/.var/app:ro
+  - --system-talk-name=org.freedesktop.UPower
+  - --talk-name=org.freedesktop.secrets
+
+modules:
+  - build-aux/flatpak/libfuse.yml
+  - build-aux/flatpak/proxmox-backup-client.yml
+  - build-aux/flatpak/crumbs.yml

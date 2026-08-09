@@ -4,7 +4,7 @@ set -euo pipefail
 
 ROOT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 PINS_FILE="${ROOT_DIR}/build-aux/pbs-client.env"
-MANIFEST="${ROOT_DIR}/io.github.networkoctopus.Crumbs.Devel.yml"
+PBS_MODULE="${ROOT_DIR}/build-aux/flatpak/proxmox-backup-client.yml"
 PATCH_FILE="${ROOT_DIR}/build-aux/pbs-client-path-dependencies.patch"
 PAGE_SIZE_PATCH_FILE="${ROOT_DIR}/build-aux/pbs-client-page-size.patch"
 LOCK_FILE="${ROOT_DIR}/build-aux/pbs-client.Cargo.lock"
@@ -304,7 +304,7 @@ PY
 cp "${SOURCE_ROOT}/proxmox-backup/Cargo.lock" "${LOCK_FILE}"
 
 python3 - \
-    "${PINS_FILE}" "${MANIFEST}" "${METAINFO}" "${THIRD_PARTY_NOTICES}" \
+    "${PINS_FILE}" "${PBS_MODULE}" "${METAINFO}" "${THIRD_PARTY_NOTICES}" \
     "${PBS_CLIENT_VERSION}" "${PBS_CLIENT_DEBIAN_VERSION}" \
     "${PBS_BACKUP_COMMIT}" "${PROXMOX_COMMIT}" "${PROXMOX_FUSE_COMMIT}" \
     "${PXAR_COMMIT}" "${PATHPATTERNS_COMMIT}" \
@@ -316,7 +316,7 @@ import sys
 
 (
     pins_path,
-    manifest_path,
+    pbs_module_path,
     metainfo_path,
     notices_path,
     old_version,
@@ -343,13 +343,13 @@ replacements = {
     old_pathpatterns: new_pathpatterns,
 }
 
-manifest = Path(manifest_path)
-text = manifest.read_text()
+pbs_module = Path(pbs_module_path)
+text = pbs_module.read_text()
 for old, new in replacements.items():
     if old not in text:
-        raise SystemExit(f"Expected old source pin {old} is absent from {manifest}")
+        raise SystemExit(f"Expected old source pin {old} is absent from {pbs_module}")
     text = text.replace(old, new)
-manifest.write_text(text)
+pbs_module.write_text(text)
 
 Path(pins_path).write_text(
     "# Bundled Proxmox Backup Client release and its reproducible source pins.\n"

@@ -24,7 +24,14 @@ use std::rc::Rc;
 use std::sync::mpsc;
 use std::time::Duration;
 
-const APP_ID: &str = "io.github.networkoctopus.Crumbs";
+const APP_ID: &str = match option_env!("CRUMBS_APP_ID") {
+    Some(app_id) => app_id,
+    None => "io.github.networkoctopus.Crumbs",
+};
+const APP_NAME: &str = match option_env!("CRUMBS_APP_NAME") {
+    Some(app_name) => app_name,
+    None => "Crumbs",
+};
 const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 const PBS_CLIENT_PINS: &str = include_str!("../build-aux/pbs-client.env");
 
@@ -313,7 +320,7 @@ enum OperationKind {
 
 fn primary_menu_button() -> gtk::MenuButton {
     let menu = gio::Menu::new();
-    menu.append(Some("About Crumbs"), Some("app.about"));
+    menu.append(Some(&format!("About {APP_NAME}")), Some("app.about"));
 
     gtk::MenuButton::builder()
         .icon_name("open-menu-symbolic")
@@ -328,7 +335,7 @@ fn show_about_dialog(parent: Option<&gtk::Window>) {
         bundled_pbs_client_version()
     );
     let dialog = adw::AboutDialog::builder()
-        .application_name("Crumbs")
+        .application_name(APP_NAME)
         .application_icon(APP_ID)
         .version(version)
         .comments("Back up your personal files to Proxmox Backup Server")
@@ -766,7 +773,7 @@ fn build_ui(application: &adw::Application) {
     let restore_page = adw::NavigationPage::with_tag(&restore_toolbar, "Restore", "restore");
 
     let overview_header = adw::HeaderBar::builder()
-        .title_widget(&gtk::Label::new(Some("Crumbs")))
+        .title_widget(&gtk::Label::new(Some(APP_NAME)))
         .build();
     overview_header.pack_end(&primary_menu_button());
 
@@ -840,7 +847,7 @@ fn build_ui(application: &adw::Application) {
     let overview_toolbar = adw::ToolbarView::new();
     overview_toolbar.add_top_bar(&overview_header);
     overview_toolbar.set_content(Some(&overview_page_content));
-    let overview_page = adw::NavigationPage::with_tag(&overview_toolbar, "Crumbs", "overview");
+    let overview_page = adw::NavigationPage::with_tag(&overview_toolbar, APP_NAME, "overview");
 
     let navigation_view = adw::NavigationView::new();
     navigation_view.add(&overview_page);
@@ -1013,7 +1020,7 @@ fn build_ui(application: &adw::Application) {
 
     let window = adw::ApplicationWindow::builder()
         .application(application)
-        .title("Crumbs")
+        .title(APP_NAME)
         .default_width(760)
         .default_height(720)
         .content(&toast_overlay)

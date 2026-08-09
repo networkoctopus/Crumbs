@@ -3,7 +3,14 @@ use std::collections::HashMap;
 use std::error::Error;
 use std::fmt;
 
-const APPLICATION: &str = "io.github.networkoctopus.Crumbs";
+const APPLICATION: &str = match option_env!("CRUMBS_APP_ID") {
+    Some(app_id) => app_id,
+    None => "io.github.networkoctopus.Crumbs",
+};
+const APPLICATION_NAME: &str = match option_env!("CRUMBS_APP_NAME") {
+    Some(app_name) => app_name,
+    None => "Crumbs",
+};
 const KIND_PASSWORD: &str = "pbs-password";
 
 #[derive(Clone, Debug, Default)]
@@ -26,7 +33,7 @@ impl SecretStore {
         let service = SecretService::connect(EncryptionType::Dh)?;
         let collection = service.get_default_collection()?;
         collection.ensure_unlocked()?;
-        let label = format!("Crumbs password for {server_name}");
+        let label = format!("{APPLICATION_NAME} password for {server_name}");
         let attributes = password_attributes(server_name, repository);
         let existing_items = collection.search_items(attributes.clone())?;
         if let Some(item) = existing_items.first() {

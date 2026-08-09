@@ -62,6 +62,32 @@ repository; the repository identity is not app-specific.
    repositories, upload build artifacts, and deploy the combined repository to
    GitHub Pages.
 
+## Stable and testing channels
+
+The two channels intentionally use different application IDs:
+
+| Git branch | Flatpak application ID | Published location |
+| --- | --- | --- |
+| `main` | `io.github.networkoctopus.Crumbs` | repository root |
+| `testing` | `io.github.networkoctopus.Crumbs.Devel` | `testing/` |
+
+Using the conventional `.Devel` suffix keeps the development build's Flatpak
+data, configuration, secret-store entries, desktop file, icon, and D-Bus
+application identity separate from production. Both builds can therefore be
+installed and run at the same time.
+
+A practical development flow is:
+
+1. Make and commit changes on a feature branch.
+2. Merge the feature branch into the long-lived `testing` branch and push it.
+3. Let GitHub Actions build, verify, sign, and publish both architectures.
+4. Test `Crumbs (Development)` on client machines.
+5. Open a pull request from `testing` to `main` when the accumulated changes
+   are ready for production.
+
+Keep `testing` up to date with changes made directly to `main`, such as
+automated Proxmox Backup Client updates, before promoting it.
+
 ## Installing from the GitHub Pages Flatpak repo
 
 After the first successful signed deployment, install the remote with:
@@ -85,12 +111,34 @@ Update later with:
 flatpak update --user io.github.networkoctopus.Crumbs
 ```
 
+## Installing the testing build alongside production
+
+Add the testing repository and install its separate application ID:
+
+```bash
+flatpak remote-add --user --if-not-exists networkoctopus-testing \
+  https://networkoctopus.github.io/flatpak/testing/networkoctopus.flatpakrepo
+flatpak install --user networkoctopus-testing io.github.networkoctopus.Crumbs.Devel
+flatpak run io.github.networkoctopus.Crumbs.Devel
+```
+
+Testing updates arrive through the normal Flatpak update mechanism:
+
+```bash
+flatpak update --user io.github.networkoctopus.Crumbs.Devel
+```
+
+The testing remote is updated only from the `testing` Git branch. Pull requests
+also build `.Devel` bundles as downloadable Actions artifacts, but do not
+publish them to the testing remote.
+
 ## Local unsigned artifacts
 
 Pull requests and runs without signing secrets still build an unsigned combined
 Flatpak repository artifact and separate `x86_64` and `aarch64` `.flatpak`
-bundles. Those artifacts are useful for CI validation, but the public GitHub
-Pages remote is only deployed from `main` when the GPG key secrets are present.
+bundles. Those artifacts are useful for CI validation. The public production
+remote is deployed only from `main`, and the public testing remote only from
+`testing`, when the GPG key secrets are present.
 
 ## Current caveat
 
