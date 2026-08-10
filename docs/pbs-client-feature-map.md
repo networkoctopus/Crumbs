@@ -6,7 +6,7 @@ variables into Crumbs UI surfaces. It is based on the Proxmox Backup Server
 version changes.
 
 
-## MVP Progress
+## Current Progress
 
 The first usable milestone is a manual home-folder backup to PBS from a GNOME
 Flatpak app. Restore should be available early enough that users can prove their
@@ -16,16 +16,18 @@ Status legend:
 
 - Done: implemented and covered by local tests or real PBS smoke tests.
 - Partial: model or command support exists, but UI/executor/packaging work remains.
+- Confirmed gap: the UI exposes or implies behavior that the implementation does not yet provide.
 - Next: the next implementation slice.
-- Later: deliberately deferred until the manual-backup MVP works.
+- Later: deliberately deferred beyond the current improvement slices.
 
-1. Core PBS correctness: Partial
+1. Core PBS correctness: Done for the current command surface
    - Done: retention modes are modeled as server-managed, client-managed, and disabled.
    - Done: client-managed retention uses positive counts only, so Crumbs cannot emit `--keep-* 0`.
    - Done: backup, prune, restore, pattern restore, snapshot list, snapshot files, status, and version command specs exist.
    - Done: metadata incremental backup, full restore, pattern restore, prune dry-run, and encrypted backup/restore were verified against a real PBS instance.
    - Done: `PBS_PASSWORD`, optional `PBS_ENCRYPTION_PASSWORD`, and profile-required `PBS_FINGERPRINT` are modeled as runtime credentials.
-   - Next: add `login` only if Crumbs deliberately supports PBS ticket storage.
+   - Done: unprivileged restores ignore archived ownership and extended attributes so portal-selected desktop destinations do not fail on metadata the sandbox cannot apply.
+   - Later: add `login` only if Crumbs deliberately supports PBS ticket storage.
 
 2. Profile persistence: Partial
    - Done: profile documents save and load as JSON.
@@ -43,21 +45,27 @@ Status legend:
    - Next: store API token secrets and encryption passwords with stable profile/server IDs.
    - Later: consider file-descriptor based password passing where PBS supports it.
 
-4. Subprocess executor: Partial
+4. Subprocess executor: Done for manual operations
    - Done: run `proxmox-backup-client` from `CommandSpec` without a shell.
    - Done: capture stdout, stderr, exit status, and elapsed time.
    - Done: return structured success/failure results.
    - Done: basic executor tests cover command execution and environment injection.
    - Done: support cancellation by terminating the running child process through a cancellation token.
    - Done: parse observed PBS output into compact activity status, progress, warning count, and estimates.
+   - Done: stream output into the UI while commands are running.
+   - Next: add operation-specific parsing for restore instead of passing restore output through the backup parser.
 
-5. Flatpak packaging: Partial
+5. Flatpak packaging: Done for the current network-enabled build
    - Done: the app builds and installs as a Flatpak.
-   - Done: a local ignored static `proxmox-backup-client` is available for development testing.
-   - Done: the Flatpak manifest bundles pinned `proxmox-backup-client-static` 4.2.3-1 and verifies its checksum.
+   - Done: the Flatpak builds Proxmox Backup Client 4.2.3 from pinned source commits for both `x86_64` and `aarch64`.
+   - Done: both architectures are built from the same manifests and verified for the expected ELF architecture and client version.
+   - Done: the bundled client uses an app-local `libfuse3` with a verified relative runtime path.
+   - Done: the downstream index-reader fix supports Linux systems with 16 KiB pages without changing the PBS server or stored backup format.
    - Done: the installed Flatpak can run the bundled client and reach the direct PBS endpoint.
+   - Done: stable and `.Devel` application IDs can be installed side by side from separate stable and testing repository locations.
+   - Done: AppStream, desktop, and icon metadata are composed and verified during the build.
+   - Done: source folders are read-only and restore destinations are granted through the folder picker instead of a broad writable filesystem permission.
    - Later: remove dev Cargo network access and add generated offline Cargo sources.
-   - Later: add AppStream/metainfo and validate appstream/desktop/icon metadata.
 
 6. Setup UI: Partial
    - Done: first libadwaita form captures server, password, fingerprint, source folder, backup ID, archive name, and exclusions.
@@ -76,6 +84,9 @@ Status legend:
    - Done: backup settings can be saved repeatedly in-session so additional backup rows appear on the home page.
    - Done: non-secret server and backup fields are saved and restored between launches.
    - Done: PBS passwords are saved through Secret Service.
+   - Next: replace the single repository-string field with structured authentication ID/username, server address, port, and datastore fields; construct and display the PBS repository string from them.
+   - Next: migrate existing saved repository strings without losing stored server credentials.
+   - Next: remove stale server-dialog wording that says Secret Service support is still pending.
    - Next: add API-token-specific labels/validation and encryption password handling.
    - Later: expand setup into a proper guided Pika/Deja Dup-style flow with namespace, encryption, and retention controls.
 
@@ -85,7 +96,11 @@ Status legend:
    - Done: Backup and Restore actions expose confirmed Cancel controls for running operations.
    - Done: dry run and backup use metadata change detection and server-managed retention.
    - Done: raw PBS output is tucked into Details in the Backup tab while the main view shows compact status, progress, processed/uploaded amounts, and warnings.
-   - Next: show last backup status and profile overview.
+   - Done: multiple source folders and archive names can be configured for one backup job.
+   - Next: add per-backup runtime state to the main view. Starting a backup from either the detail page or its play button should show a blue progress bar in that backup row, disable conflicting actions, and finish with success/failure/canceled status.
+   - Next: show last successful backup time and last result in each backup row after the runtime state is persisted.
+   - Next: remove duplicated activity text: the phase should appear once, with metrics below the progress bar rather than a summary that repeats the phase.
+   - Next: apply `BackupActivity::fraction()` to the progress bar when PBS provides a determinate fraction; pulse only while progress is genuinely indeterminate.
    - Next: run client-managed prune after successful backup when enabled.
 
 8. Restore UI: Partial
@@ -96,16 +111,105 @@ Status legend:
    - Done: restore destination can be selected with a GTK folder picker so Flatpak can grant the chosen output folder.
    - Done: restore has its own activity/progress/details section.
    - Done: archives refresh automatically when snapshots load or the selected snapshot changes, without success-toast spam or Activity panel noise.
+   - Done: unprivileged restore commands ignore ownership and extended attributes by default while retaining normal permission handling.
    - Next: verify portal-granted restore destinations across host folders and document any sandbox limits.
-   - Next: replace free-text restore patterns with a browsable snapshot file/tree picker.
+   - Next: fix restore running feedback. The restore page must immediately show Running/Restoring, keep pulsing until useful CLI progress is available, and never fall back to Ready while the client is active.
+   - Next: add restore-specific CLI parsing and automatically expose Details while output is the only useful progress feedback.
+   - Next: move the Restore/Cancel action row down slightly so it is visually separated from the destination and selection controls.
+   - Next: replace the unexplained free-text Path Patterns field with a browsable snapshot file/tree picker. Until that exists, either hide it under Advanced or label it as optional comma-separated paths/globs with examples and validation.
    - Next: surface restore failures and warnings in a friendlier summary.
    - Later: add encrypted/keyfile restore controls, namespace selection, and optional FUSE mounting.
 
-9. Scheduler and monitor: Later
-   - Partial: the GUI now has a Schedule tab with disabled MVP placeholders for automatic backup and retention controls.
-   - Later: split into app/common/monitor binaries like Pika.
-   - Later: use the Background Portal for scheduled backups.
-   - Later: add battery, metered-network, retry, and notification behavior.
+9. Scheduler and monitor: Partial configuration only; backups are not scheduled yet
+   - Done: the GUI has schedule enablement, hourly/daily/weekly/monthly frequency, preferred time/day, and battery controls.
+   - Done: schedule settings are validated, saved with a backup, restored on startup, and summarized in the backup row.
+   - Confirmed gap: enabling a schedule only saves configuration. There is no background monitor, due-task calculation, or automatic backup execution.
+   - Confirmed gap: Crumbs does not request Background Portal permission, so GNOME does not show Crumbs as monitoring background tasks as it does for Pika.
+   - Next: either disable the schedule switch until execution exists or clearly label it as inactive configuration so users are not led to expect backups.
+   - Next: split reusable backup execution into app/common/monitor components, following Pika's model where appropriate.
+   - Next: implement due-time calculation, single-instance locking, missed-run handling, and persistent last/next-run state.
+   - Next: request Background Portal operation and verify GNOME's background-app indication when at least one schedule is enabled.
+   - Next: run scheduled backups while the main window is closed and report success, warnings, failure, and authentication problems through notifications and activity history.
+   - Later: add metered-network policy, retry/backoff, and richer battery behavior.
+
+## Recommended Improvement Slices
+
+These slices group related work so each change can be developed and tested on
+its own branch before reaching `testing`.
+
+### 1. Unified backup and restore operation feedback
+
+Introduce a shared operation-state model that identifies the affected backup,
+operation type, phase, determinate/indeterminate progress, result, warnings, and
+raw log. Bind the same state to the overview row and the detail page instead of
+maintaining unrelated visual feedback.
+
+Acceptance criteria:
+
+- A backup started from a row play button immediately shows a blue progress bar
+  in that same row.
+- Opening the backup while it runs shows the same state and progress.
+- Phase text is displayed once; metrics do not repeat it.
+- Determinate PBS progress sets the bar fraction instead of being discarded.
+- Restore changes from Ready to Restoring immediately and provides visible
+  feedback even when the CLI supplies no percentage.
+- Success, failure, and cancellation leave an unambiguous final state.
+
+### 2. Restore usability and selection
+
+Polish the current restore layout and replace Path Patterns with a selection
+model users can understand. A short interim change may hide patterns under an
+Advanced section with examples; the complete slice should browse catalog
+folders/files and generate safe PBS patterns internally.
+
+Acceptance criteria:
+
+- The Restore button has clear vertical separation from the preceding fields.
+- The default action restores the complete selected archive.
+- Selecting particular paths does not require knowledge of PBS glob syntax.
+- The confirmation summarizes snapshot, archive, selected paths, destination,
+  overwrite behavior, and omitted ownership/xattrs.
+- Selective hardlink restores are tested so excluding a hardlink target cannot
+  produce a surprising unexplained failure.
+
+### 3. Honest scheduling and background execution
+
+First make the current UI truthful by disabling or explicitly marking schedule
+enablement as inactive. Then implement the monitor, due-task calculation,
+Background Portal integration, notifications, last/next-run persistence, and
+scheduled execution as one coherent feature. This is the largest independent
+slice and needs closed-window and reboot/login testing on GNOME.
+
+Acceptance criteria:
+
+- Enabling a schedule causes a backup to run without the main window being open.
+- GNOME identifies Crumbs as permitted to run in the background.
+- Only one instance of a backup job can run at a time.
+- Missed, successful, warning, failed, and authentication-blocked runs are visible.
+- Disabling the last schedule releases background operation when appropriate.
+
+### 4. Structured server configuration
+
+Replace the opaque repository entry with structured authentication ID/username,
+server address, port, and datastore fields. Keep one internal formatter/parser
+for the equivalent PBS repository string, and migrate existing settings plus
+their Secret Service lookup identity.
+
+Acceptance criteria:
+
+- Existing saved servers and passwords continue to work after migration.
+- IPv4, IPv6, hostnames, custom ports, realms, and API-token auth IDs round-trip.
+- Validation errors identify the incorrect field rather than rejecting one
+  combined string.
+- The generated repository string remains visible for advanced users and
+  diagnostics.
+
+### 5. Persisted backup history and retention
+
+After operation state is unified, persist last success, last attempt, duration,
+warning/failure summary, and snapshot identity for overview display. Then wire
+the existing retention model to run client-managed prune only after a successful
+backup and make the policy/result visible in activity history.
 
 ## Real PBS Test Notes
 
@@ -125,14 +229,25 @@ Verified against the direct PBS endpoint:
 - full restore
 - pattern restore
 - GUI restore command wiring with snapshot/archive JSON parsing
+- reproduction of the Flatpak xattr extraction failure and confirmation that `--ignore-xattrs true` advances past that metadata error
 - prune dry-run
 - encrypted backup and restore with an unprotected local test key
+
+Packaging verification completed separately on both supported architectures:
+
+- `x86_64` Crumbs and PBS client binaries
+- `aarch64` Crumbs and PBS client binaries
+- PBS client startup and `libfuse3` resolution inside the built Flatpak
+- 16 KiB page-size dynamic-index reading on Asahi Linux
 
 Known test caveat:
 
 - The proxy endpoint on port 443 presents a different TLS fingerprint than the
   direct PBS endpoint, so the current test fingerprint works for the direct
   endpoint only.
+- A deliberately narrow `.gitignore` pattern reached a separate PBS hardlink
+  error because the selected hardlink's target was excluded. Full-archive and
+  representative selective hardlink restores need explicit regression coverage.
 
 ## MVP Setup Fields
 
@@ -181,11 +296,12 @@ Friendly controls:
 - Backup time: keep internal, normally set by the client/current time.
 - Output format: keep internal as JSON where Crumbs parses output.
 
-Archive specifications should eventually support more than one archive per
-backup job, but the MVP should use one `pxar` archive:
+Done: Crumbs can configure multiple source folders and emit one named `pxar`
+archive specification for each source in a backup job, for example:
 
 ```text
 home.pxar:/home/user
+projects.pxar:/home/user/Projects
 ```
 
 Later archive types:
@@ -197,9 +313,9 @@ Later archive types:
 ## Exclusions
 
 PBS supports `.pxarexclude` files and repeated `--exclude` CLI patterns.
-Crumbs should start with repeated `--exclude` arguments generated from the
-profile and later add a UI affordance for writing or importing `.pxarexclude`
-rules.
+Done: Crumbs generates repeated `--exclude` arguments from saved backup rules.
+The UI includes common exclusion presets and custom folder, file, and pattern
+rules. Importing or managing `.pxarexclude` files remains a later enhancement.
 
 Useful UI groups:
 
@@ -351,8 +467,9 @@ Crumbs needs a deliberate answer for `proxmox-backup-client` availability.
 
 Preferred path:
 
-- Bundle the statically linked `proxmox-backup-client` if licensing and release
-  packaging allow it.
+- Done: build and bundle `proxmox-backup-client` from reproducibly pinned source
+  commits for each Flatpak architecture.
+- Done: bundle required native runtime libraries and verify client startup in CI.
 
 Fallback path:
 
