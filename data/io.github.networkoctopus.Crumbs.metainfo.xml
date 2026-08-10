@@ -47,6 +47,13 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="0.1.1" date="2026-08-10">
+      <description>
+        <p>Adds native x86-64 and ARM Flatpaks with Proxmox Backup Client 4.2.3.</p>
+        <p>Supports 16 KiB page-size systems and unprivileged desktop restores.</p>
+        <p>Adds a parallel development channel and a testing-first release workflow.</p>
+      </description>
+    </release>
     <release version="0.1.0" date="2026-08-05">
       <description>
         <p>Initial development Flatpak repository build.</p>
