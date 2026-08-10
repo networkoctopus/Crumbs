@@ -304,7 +304,7 @@ Safety controls:
 
 - Existing destination handling: expose `--allow-existing-dirs` as a checkbox with cautious wording.
 - Overwrite behavior: keep `--overwrite` and more specific overwrite flags off by default.
-- Ownership and permissions: for unprivileged desktop restores, offer advanced checkboxes for `--ignore-ownership`, `--ignore-permissions`, `--ignore-acls`, `--ignore-xattrs`, and `--ignore-extract-device-errors`.
+- Ownership and permissions: unprivileged desktop restores ignore ownership and extended attributes by default. Later, offer advanced controls for permissions, ACLs, and device-node extraction errors.
 - Pattern restore: expose repeated `--pattern` values when the user restores selected paths or glob matches instead of a full archive.
 - Rate and burst limits: reuse the advanced network throttling controls from backups.
 

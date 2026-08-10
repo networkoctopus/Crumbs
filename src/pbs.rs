@@ -207,6 +207,8 @@ impl PbsClient {
             repository.into(),
             "--ignore-ownership".into(),
             "true".into(),
+            "--ignore-xattrs".into(),
+            "true".into(),
         ];
         for pattern in patterns {
             arguments.push("--pattern".into());
@@ -473,6 +475,8 @@ mod tests {
                 "--repository",
                 "ada@pbs!crumbs@pbs.example.test:store",
                 "--ignore-ownership",
+                "true",
+                "--ignore-xattrs",
                 "true",
                 "--pattern",
                 "Documents/**/*.pdf",
