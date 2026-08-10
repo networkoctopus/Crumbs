@@ -79,15 +79,78 @@ installed and run at the same time.
 
 A practical development flow is:
 
-1. Make and commit changes on a feature branch.
-2. Merge the feature branch into the long-lived `testing` branch and push it.
-3. Let GitHub Actions build, verify, sign, and publish both architectures.
-4. Test `Crumbs (Development)` on client machines.
-5. Open a pull request from `testing` to `main` when the accumulated changes
-   are ready for production.
+1. Branch from the latest `testing` commit, using a name such as
+   `feature/restore-browser` or `fix/keyring-unlock`.
+2. Make focused commits and open a pull request whose target is `testing`.
+   Mirrored `feature/**`, `fix/**`, `hotfix/**`, `release/**`, and
+   `automation/**` branches produce downloadable `.Devel` artifacts for both
+   architectures without publishing them.
+3. Merge the feature or fix into the long-lived `testing` branch.
+4. Let GitHub Actions build, verify, sign, and publish both architectures.
+5. Test `Crumbs (Development)` on client machines.
+6. Repeat this cycle until the accumulated changes are ready for a release.
 
-Keep `testing` up to date with changes made directly to `main`, such as
-automated Proxmox Backup Client updates, before promoting it.
+The scheduled PBS client updater follows the same route. Forgejo checks out
+`testing`, creates `automation/pbs-client-VERSION`, and opens its pull request
+against `testing`. The mirrored automation branch is built as `.Devel` for
+`x86_64` and `aarch64`. Merge it only after both builds pass, then exercise at
+least connection, backup listing, backup, and restore in the published testing
+build.
+
+## Preparing and promoting a release
+
+Choose the Crumbs version independently of the bundled PBS client version.
+Crumbs uses semantic versions such as `0.2.0`; bundle and artifact names include
+the PBS client version separately.
+
+1. Create `release/vX.Y.Z` from `testing`.
+2. Update the package version in `Cargo.toml` and `Cargo.lock`, and add a dated
+   release entry to `data/io.github.networkoctopus.Crumbs.metainfo.xml`.
+3. Open the release-preparation pull request against `testing`. Merge it and
+   perform a final test of the published `.Devel` build on both architectures.
+4. Open one promotion pull request from `testing` to `main`. This should contain
+   only changes already exercised through the testing channel.
+5. Merge the promotion only when both architecture checks pass. The push to
+   `main` publishes the stable Flatpak; verify that production update before
+   tagging.
+6. Create the annotated tag `vX.Y.Z` on the exact merge commit now at `main`,
+   then push the tag. Never tag a commit that has not reached `main`.
+7. Fast-forward `testing` to the tagged `main` commit before beginning the next
+   development cycle. This keeps later promotion pull requests easy to review.
+
+Example release commands after the stable build has been verified:
+
+```bash
+git switch main
+git pull --ff-only origin main
+git tag -a vX.Y.Z -m "Crumbs X.Y.Z"
+git push origin vX.Y.Z
+git switch testing
+git merge --ff-only main
+git push origin testing
+```
+
+Avoid committing directly to `main`. Routine bug fixes start from `testing` and
+follow the normal promotion route. There is one deliberate exception: if
+production needs an urgent fix while `testing` contains unfinished features,
+create `hotfix/...` from `main`, review it through a pull request, and merge the
+result back into `testing` immediately after release. Promoting all unfinished
+testing work merely to carry an urgent fix is riskier than this exception.
+
+## Recommended Forgejo branch protection
+
+Protect both long-lived branches in Forgejo:
+
+- `main`: block direct pushes and deletion; require a pull request. Routine
+  promotion pull requests should come only from `testing`.
+- `testing`: block direct pushes and deletion; require feature, fix, release,
+  and PBS updater pull requests.
+
+Because Forgejo mirrors Git branches but not pull-request check state to GitHub,
+confirm the mirrored branch's `Flatpak` workflow passed for both `x86_64` and
+`aarch64` before merging in Forgejo. The repository workflow prevents branch
+builds from publishing: only a push to `testing` updates the development remote,
+and only a push to `main` updates the stable remote.
 
 ## Installing from the GitHub Pages Flatpak repo
 

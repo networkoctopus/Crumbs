@@ -5,7 +5,11 @@ on:
     branches:
       - main
       - testing
-      - "automation/pbs-client-*"
+      - "feature/**"
+      - "fix/**"
+      - "hotfix/**"
+      - "release/**"
+      - "automation/**"
     tags: ["v*"]
     paths-ignore:
       - "README.md"
@@ -22,12 +26,12 @@ permissions:
   contents: read
 
 env:
-  APP_ID: ${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/testing') && 'io.github.networkoctopus.Crumbs.Devel' || 'io.github.networkoctopus.Crumbs' }}
-  MANIFEST: ${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/testing') && 'io.github.networkoctopus.Crumbs.Devel.yml' || 'io.github.networkoctopus.Crumbs.yml' }}
-  CHANNEL: ${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/testing') && 'testing' || 'stable' }}
-  FLATPAK_REMOTE_NAME: ${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/testing') && 'networkoctopus-testing' || 'networkoctopus' }}
-  FLATPAK_REPO_URL: ${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/testing') && 'https://networkoctopus.github.io/flatpak/testing/' || 'https://networkoctopus.github.io/flatpak/' }}
-  FLATPAKREPO_TEMPLATE: ${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/testing') && 'build-aux/io.github.networkoctopus.Crumbs.Devel.flatpakrepo.in' || 'build-aux/io.github.networkoctopus.Crumbs.flatpakrepo.in' }}
+  APP_ID: ${{ (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && 'io.github.networkoctopus.Crumbs' || 'io.github.networkoctopus.Crumbs.Devel' }}
+  MANIFEST: ${{ (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && 'io.github.networkoctopus.Crumbs.yml' || 'io.github.networkoctopus.Crumbs.Devel.yml' }}
+  CHANNEL: ${{ (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && 'stable' || 'testing' }}
+  FLATPAK_REMOTE_NAME: ${{ (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && 'networkoctopus' || 'networkoctopus-testing' }}
+  FLATPAK_REPO_URL: ${{ (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && 'https://networkoctopus.github.io/flatpak/' || 'https://networkoctopus.github.io/flatpak/testing/' }}
+  FLATPAKREPO_TEMPLATE: ${{ (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && 'build-aux/io.github.networkoctopus.Crumbs.flatpakrepo.in' || 'build-aux/io.github.networkoctopus.Crumbs.Devel.flatpakrepo.in' }}
   FLATPAKREPO_FILE: networkoctopus.flatpakrepo
 
 jobs:
