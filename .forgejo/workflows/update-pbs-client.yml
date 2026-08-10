@@ -1,4 +1,4 @@
-name: Update stable PBS client
+name: Update stable PBS client on testing
 
 on:
   schedule:
@@ -7,6 +7,9 @@ on:
 
 jobs:
   update:
+    concurrency:
+      group: update-pbs-client-testing
+      cancel-in-progress: false
     runs-on: docker
     container: ubuntu:24.04
 
@@ -25,6 +28,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          ref: testing
 
       - name: Prepare stable PBS client update
         run: build-aux/update-pbs-client.sh
@@ -54,9 +58,11 @@ jobs:
           git add \
             THIRD_PARTY_NOTICES.md \
             build-aux/pbs-client.env \
+            build-aux/flatpak/proxmox-backup-client.yml \
             build-aux/pbs-client-path-dependencies.patch \
             build-aux/pbs-client.Cargo.lock \
             data/io.github.networkoctopus.Crumbs.metainfo.xml \
+            io.github.networkoctopus.Crumbs.yml \
             io.github.networkoctopus.Crumbs.Devel.yml
           git commit -m "Update PBS client to ${PBS_CLIENT_VERSION}"
           git push --force-with-lease origin "HEAD:refs/heads/${branch}"
@@ -72,7 +78,11 @@ jobs:
           import json, os, sys
           branch = os.environ["PR_BRANCH"]
           pulls = json.load(sys.stdin)
-          raise SystemExit(0 if any(pr.get("head", {}).get("ref") == branch for pr in pulls) else 1)
+          raise SystemExit(0 if any(
+              pr.get("head", {}).get("ref") == branch
+              and pr.get("base", {}).get("ref") == "testing"
+              for pr in pulls
+          ) else 1)
           '; then
             echo "An open pull request already tracks ${branch}."
             exit 0
@@ -85,14 +95,16 @@ jobs:
           import sys
 
           payload = {
-              "base": "main",
+              "base": "testing",
               "head": os.environ["PR_BRANCH"],
               "title": f"Update PBS client to {os.environ['PR_VERSION']}",
               "body": (
                   f"Updates the bundled Proxmox Backup Client to the latest stable "
                   f"client-only repository release, `{os.environ['PR_DEBIAN_VERSION']}`.\n\n"
                   "The source commits and Cargo lockfile were regenerated together. "
-                  "The mirrored update branch is built for x86_64 and aarch64 by GitHub Actions."
+                  "The mirrored update branch is built for x86_64 and aarch64 by GitHub Actions. "
+                  "Merge this into `testing`, validate the published development build, then "
+                  "promote it to `main` with the next Crumbs release."
               ),
           }
           with open(sys.argv[1], "w", encoding="utf-8") as output:

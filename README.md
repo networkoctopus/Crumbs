@@ -40,6 +40,12 @@ source revisions. The GitHub Actions workflow builds native `x86_64` and
 `aarch64` variants from the same manifest and combines them into one Flatpak
 repository. The development manifest temporarily permits Cargo network access.
 
+Changes pushed to the `testing` branch are published separately as
+`io.github.networkoctopus.Crumbs.Devel`. The development build can be installed
+alongside the production app without sharing its Flatpak data or secret-store
+entries. See [docs/flatpak-publishing.md](docs/flatpak-publishing.md) for the
+testing workflow and installation commands.
+
 The provisional application ID is `io.github.networkoctopus.Crumbs`. No
 project licence has been selected yet.
 
@@ -50,4 +56,3 @@ the Flatpak. That component is distributed under the GNU Affero General Public
 License version 3 by Proxmox. See
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for pinned source revisions,
 the build patch, and license notices.
-

@@ -1,0 +1,43 @@
+name: proxmox-backup-client
+buildsystem: simple
+build-options:
+  env:
+    LIBRARY_PATH: /app/lib
+    REPOID: bc863d45e7fbadb3690143613ea70600535f23a1
+    RUSTFLAGS: -C link-arg=-Wl,-rpath,$ORIGIN/../lib
+build-commands:
+  - patch --forward --strip=1 --directory=proxmox-backup --input="$PWD/pbs-client-path-dependencies.patch"
+  - patch --forward --fuzz=0 --strip=1 --directory=proxmox-backup --input="$PWD/pbs-client-page-size.patch"
+  - cargo build --locked --release --manifest-path=proxmox-backup/Cargo.toml --package=proxmox-backup-client --bin=proxmox-backup-client
+  - install -Dm755 proxmox-backup/target/release/proxmox-backup-client /app/bin/proxmox-backup-client
+sources:
+  - type: git
+    url: https://git.proxmox.com/git/proxmox-backup.git
+    commit: bc863d45e7fbadb3690143613ea70600535f23a1
+    dest: proxmox-backup
+  - type: git
+    url: https://git.proxmox.com/git/proxmox.git
+    commit: 82941eaf48e008d980fdbce82fd65dd6b4869cd9
+    dest: proxmox
+  - type: git
+    url: https://git.proxmox.com/git/proxmox-fuse.git
+    commit: 258788a3d66f7a77040a480170fff9890d4939aa
+    dest: proxmox-fuse
+  - type: git
+    url: https://git.proxmox.com/git/pxar.git
+    commit: 091a8a382d0d6fc71025351fb35c51b1f3b0074d
+    dest: pxar
+  - type: git
+    url: https://git.proxmox.com/git/pathpatterns.git
+    commit: 42e5e96e30297da878a4d4b3a7fa52b65c1be0ab
+    dest: pathpatterns
+  - type: file
+    path: ../pbs-client-path-dependencies.patch
+    dest-filename: pbs-client-path-dependencies.patch
+  - type: file
+    path: ../pbs-client-page-size.patch
+    dest-filename: pbs-client-page-size.patch
+  - type: file
+    path: ../pbs-client.Cargo.lock
+    dest: proxmox-backup
+    dest-filename: Cargo.lock

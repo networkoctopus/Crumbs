@@ -4,7 +4,12 @@ on:
   push:
     branches:
       - main
-      - "automation/pbs-client-*"
+      - testing
+      - "feature/**"
+      - "fix/**"
+      - "hotfix/**"
+      - "release/**"
+      - "automation/**"
     tags: ["v*"]
     paths-ignore:
       - "README.md"
@@ -21,10 +26,12 @@ permissions:
   contents: read
 
 env:
-  APP_ID: io.github.networkoctopus.Crumbs
-  MANIFEST: io.github.networkoctopus.Crumbs.Devel.yml
-  FLATPAK_REMOTE_NAME: networkoctopus
-  FLATPAK_REPO_URL: https://networkoctopus.github.io/flatpak/
+  APP_ID: ${{ (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && 'io.github.networkoctopus.Crumbs' || 'io.github.networkoctopus.Crumbs.Devel' }}
+  MANIFEST: ${{ (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && 'io.github.networkoctopus.Crumbs.yml' || 'io.github.networkoctopus.Crumbs.Devel.yml' }}
+  CHANNEL: ${{ (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && 'stable' || 'testing' }}
+  FLATPAK_REMOTE_NAME: ${{ (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && 'networkoctopus' || 'networkoctopus-testing' }}
+  FLATPAK_REPO_URL: ${{ (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && 'https://networkoctopus.github.io/flatpak/' || 'https://networkoctopus.github.io/flatpak/testing/' }}
+  FLATPAKREPO_TEMPLATE: ${{ (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && 'build-aux/io.github.networkoctopus.Crumbs.flatpakrepo.in' || 'build-aux/io.github.networkoctopus.Crumbs.Devel.flatpakrepo.in' }}
   FLATPAKREPO_FILE: networkoctopus.flatpakrepo
 
 jobs:
@@ -53,8 +60,12 @@ jobs:
           set -euo pipefail
           source build-aux/pbs-client.env
           crumbs_version=$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n 1)
+          app_label="Crumbs"
+          if [[ "${CHANNEL}" == "testing" ]]; then
+            app_label="Crumbs-Devel"
+          fi
           echo "pbs=${PBS_CLIENT_VERSION}" >> "${GITHUB_OUTPUT}"
-          echo "bundle=Crumbs-${crumbs_version}-PBS-Client-${PBS_CLIENT_VERSION}-${{ matrix.arch }}" >> "${GITHUB_OUTPUT}"
+          echo "bundle=${app_label}-${crumbs_version}-PBS-Client-${PBS_CLIENT_VERSION}-${{ matrix.arch }}" >> "${GITHUB_OUTPUT}"
 
       - name: Install Flatpak tooling
         run: |
@@ -144,6 +155,11 @@ jobs:
 
           test "$(flatpak --default-arch)" = "${EXPECTED_ARCH}"
 
+          grep -F "name=${APP_ID}" build-dir/metadata
+          test -e "build-dir/files/share/applications/${APP_ID}.desktop"
+          test -e "build-dir/files/share/metainfo/${APP_ID}.metainfo.xml"
+          strings build-dir/files/bin/crumbs | grep -F "${APP_ID}"
+
           for binary in crumbs proxmox-backup-client; do
             readelf -h "build-dir/files/bin/${binary}" | grep -F "Machine:" | grep -F "${EXPECTED_ELF_MACHINE}"
           done
@@ -196,13 +212,16 @@ jobs:
       - name: Upload architecture repository
         uses: actions/upload-artifact@v4
         with:
-          name: crumbs-flatpak-repository-${{ matrix.arch }}
+          name: crumbs-${{ env.CHANNEL }}-flatpak-repository-${{ matrix.arch }}
           path: repo-${{ matrix.arch }}.tar.gz
 
   assemble:
     name: Assemble multi-architecture repository
     needs: build
     runs-on: ubuntu-24.04
+    concurrency:
+      group: networkoctopus-flatpak-pages-publish
+      cancel-in-progress: false
 
     steps:
       - name: Check out sources
@@ -216,7 +235,7 @@ jobs:
       - name: Download architecture repositories
         uses: actions/download-artifact@v4
         with:
-          pattern: crumbs-flatpak-repository-*
+          pattern: crumbs-${{ env.CHANNEL }}-flatpak-repository-*
           path: architecture-repos
           merge-multiple: true
 
@@ -306,7 +325,7 @@ jobs:
           fi
 
           python3 build-aux/render-flatpakrepo.py \
-            --template build-aux/io.github.networkoctopus.Crumbs.flatpakrepo.in \
+            --template "${FLATPAKREPO_TEMPLATE}" \
             --output "repo/${FLATPAKREPO_FILE}" \
             --repo-url "${FLATPAK_REPO_URL}" \
             --gpg-key "${gpg_key}" \
@@ -315,15 +334,16 @@ jobs:
       - name: Upload multi-architecture repository
         uses: actions/upload-artifact@v4
         with:
-          name: networkoctopus-flatpak-repo
+          name: networkoctopus-${{ env.CHANNEL }}-flatpak-repo
           path: repo
           include-hidden-files: true
 
       - name: Publish shared networkoctopus Flatpak repository
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && steps.gpg.outputs.signed == 'true'
+        if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/testing') && steps.gpg.outputs.signed == 'true'
         shell: bash
         env:
           FLATPAK_PUBLISH_TOKEN: ${{ secrets.FLATPAK_PUBLISH_TOKEN }}
+          FLATPAK_GPG_KEY_ID: ${{ secrets.FLATPAK_GPG_KEY_ID }}
         run: |
           set -euo pipefail
 
@@ -332,17 +352,72 @@ jobs:
             exit 1
           fi
 
-          publish_dir="${RUNNER_TEMP}/networkoctopus-flatpak-pages"
-          rm -rf "${publish_dir}"
-          mkdir -p "${publish_dir}"
-          cp -a repo/. "${publish_dir}/"
+          publish_dir=$(mktemp -d "${RUNNER_TEMP}/networkoctopus-flatpak-pages.XXXXXX")
+          git clone \
+            --depth=1 \
+            --branch=gh-pages \
+            "https://x-access-token:${FLATPAK_PUBLISH_TOKEN}@github.com/networkoctopus/flatpak.git" \
+            "${publish_dir}"
+
+          if [[ "${CHANNEL}" == "testing" ]]; then
+            channel_repo="${publish_dir}/testing"
+          else
+            channel_repo="${publish_dir}"
+          fi
+
+          if [[ ! -f "${channel_repo}/config" ]]; then
+            mkdir -p "${channel_repo}"
+            ostree --repo="${channel_repo}" init --mode=archive-z2
+          fi
+
+          # Git does not preserve the empty administrative directories created
+          # by `ostree init`. Restore them after every clone before asking
+          # Flatpak to enumerate refs or generate repository metadata.
+          mkdir -p \
+            "${channel_repo}/extensions" \
+            "${channel_repo}/refs/heads" \
+            "${channel_repo}/refs/mirrors" \
+            "${channel_repo}/refs/remotes" \
+            "${channel_repo}/state" \
+            "${channel_repo}/tmp/cache"
+
+          imported_refs=0
+          while IFS= read -r ref; do
+            if [[ "${ref}" == app/"${APP_ID}"/* || "${ref}" == runtime/"${APP_ID}".* ]]; then
+              ostree --repo="${channel_repo}" pull-local repo "${ref}"
+              imported_refs=$((imported_refs + 1))
+            fi
+          done < <(ostree --repo=repo refs)
+
+          if [[ "${imported_refs}" -eq 0 ]]; then
+            echo "::error::No ${APP_ID} refs were found in the assembled repository"
+            exit 1
+          fi
+
+          flatpak build-update-repo \
+            --generate-static-deltas \
+            --prune \
+            --gpg-sign="${FLATPAK_GPG_KEY_ID}" \
+            "${channel_repo}"
+
+          gpg_key="$(gpg --armor --export "${FLATPAK_GPG_KEY_ID}" | base64 -w0)"
+          python3 build-aux/render-flatpakrepo.py \
+            --template "${FLATPAKREPO_TEMPLATE}" \
+            --output "${channel_repo}/${FLATPAKREPO_FILE}" \
+            --repo-url "${FLATPAK_REPO_URL}" \
+            --gpg-key "${gpg_key}" \
+            --no-gpg-verify false
+
+          echo "Published refs for ${APP_ID}:"
+          ostree --repo="${channel_repo}" refs | sort
           touch "${publish_dir}/.nojekyll"
 
-          git -C "${publish_dir}" init
-          git -C "${publish_dir}" checkout -B gh-pages
           git -C "${publish_dir}" config user.name "github-actions[bot]"
           git -C "${publish_dir}" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git -C "${publish_dir}" add -A
-          git -C "${publish_dir}" commit -m "Publish networkoctopus Flatpak repo for ${GITHUB_SHA}"
-          git -C "${publish_dir}" remote add origin "https://x-access-token:${FLATPAK_PUBLISH_TOKEN}@github.com/networkoctopus/flatpak.git"
-          git -C "${publish_dir}" push --force origin gh-pages
+          if git -C "${publish_dir}" diff --cached --quiet; then
+            echo "The ${CHANNEL} Flatpak repository is already current."
+            exit 0
+          fi
+          git -C "${publish_dir}" commit -m "Publish ${APP_ID} to ${CHANNEL} for ${GITHUB_SHA}"
+          git -C "${publish_dir}" push origin gh-pages

@@ -1,0 +1,9 @@
+[Flatpak Repo]
+Title=networkoctopus Testing Flatpaks
+Name=networkoctopus-testing
+Url=@REPO_URL@
+Homepage=https://github.com/networkoctopus
+Comment=Testing Flatpak applications published by networkoctopus
+Description=Pre-release Flatpak applications for testing before production.
+GPGKey=@GPG_KEY@
+NoGPGVerify=@NO_GPG_VERIFY@

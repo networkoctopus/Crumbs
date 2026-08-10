@@ -1,0 +1,18 @@
+name: libfuse
+buildsystem: meson
+config-opts:
+  - --libdir=/app/lib
+  - -Dutils=false
+  - -Dexamples=false
+  - -Dtests=false
+cleanup:
+  - /include
+  - /lib/pkgconfig
+post-install:
+  - install -Dm644 ../LICENSE /app/share/doc/crumbs/libfuse/LICENSE
+  - install -Dm644 ../LGPL2.txt /app/share/doc/crumbs/libfuse/LGPL2.txt
+sources:
+  - type: git
+    url: https://github.com/libfuse/libfuse.git
+    tag: fuse-3.16.2
+    commit: 7a92727d97c10290b3501d86a194738973edb61d
