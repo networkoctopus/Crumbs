@@ -142,7 +142,7 @@ impl BackupActivity {
     }
 
     pub fn summary(&self) -> String {
-        let mut lines = vec![self.phase.clone()];
+        let mut lines = Vec::new();
         if let Some(snapshot) = &self.snapshot {
             lines.push(format!("Snapshot: {snapshot}"));
         }
@@ -211,7 +211,11 @@ impl BackupActivity {
                 lines.push("Dry run: no upload happened".into());
             }
         }
-        lines.join("\n")
+        if lines.is_empty() {
+            "Waiting for client output".into()
+        } else {
+            lines.join("\n")
+        }
     }
 }
 
@@ -415,5 +419,27 @@ mod tests {
         activity.apply_line("home.ppxar: backup was done incrementally, reused 7.322 GiB (98.0%)");
         assert_eq!(activity.reused_data.unwrap().display(), "7.190 GiB");
         assert_eq!(activity.reused_percent, Some(98.0));
+    }
+
+    #[test]
+    fn summary_does_not_repeat_the_phase() {
+        let mut activity = BackupActivity::new();
+        activity.phase = "Backing up files".into();
+        activity.apply_line("processed 1.000 GiB in 1m, uploaded 512.000 MiB");
+
+        let summary = activity.summary();
+        assert!(!summary.contains("Backing up files"));
+        assert!(summary.contains("Processed 1.000 GiB, uploaded 512.000 MiB"));
+    }
+
+    #[test]
+    fn unrecognized_restore_output_keeps_the_running_phase() {
+        let mut activity = BackupActivity::new();
+        activity.phase = "Restoring files".into();
+
+        activity.apply_line("restore image complete: 42 MiB");
+
+        assert_eq!(activity.phase, "Restoring files");
+        assert_eq!(activity.summary(), "Waiting for client output");
     }
 }

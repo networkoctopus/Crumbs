@@ -240,6 +240,13 @@ struct ActivityWidgets {
 }
 
 #[derive(Clone)]
+struct BackupRowActivityWidgets {
+    container: gtk::Box,
+    status_label: gtk::Label,
+    progress_bar: gtk::ProgressBar,
+}
+
+#[derive(Clone)]
 struct FormWidgets {
     server_name: adw::EntryRow,
     repository: adw::EntryRow,
@@ -296,6 +303,7 @@ struct FormWidgets {
     backups_group: adw::PreferencesGroup,
     backups: Rc<RefCell<Vec<BackupConfig>>>,
     active_backup_row: Rc<RefCell<Option<adw::ActionRow>>>,
+    active_backup_row_activity: Rc<RefCell<Option<BackupRowActivityWidgets>>>,
     updating_form: Rc<Cell<bool>>,
     autosave_pending: Rc<Cell<bool>>,
     snapshots: Rc<gtk::StringList>,
@@ -316,6 +324,20 @@ enum OperationKind {
     ListSnapshots,
     ListArchives,
     Restore,
+}
+
+impl OperationKind {
+    const fn running_phase(self) -> &'static str {
+        match self {
+            Self::Check => "Checking server",
+            Self::Estimate => "Calculating size",
+            Self::DryRun => "Running dry run",
+            Self::Backup => "Starting backup",
+            Self::ListSnapshots => "Loading snapshots",
+            Self::ListArchives => "Loading archives",
+            Self::Restore => "Restoring files",
+        }
+    }
 }
 
 fn primary_menu_button() -> gtk::MenuButton {
@@ -814,18 +836,12 @@ fn build_ui(application: &adw::Application) {
     let backups_group = adw::PreferencesGroup::builder().title("Backups").build();
     let backup_overview_rows = backup_configs
         .iter()
-        .map(|backup| {
-            overview_row(
-                "drive-harddisk-symbolic",
-                &backup.name,
-                &backup_label(backup),
-            )
-        })
+        .map(backup_overview_row)
         .collect::<Vec<_>>();
     if backup_overview_rows.is_empty() {
         backups_group.add(&add_backup_empty_row);
     } else {
-        for row in backup_overview_rows.iter() {
+        for (row, _) in backup_overview_rows.iter() {
             backups_group.add(row);
         }
         backups_group.add(&add_backup_button);
@@ -913,6 +929,7 @@ fn build_ui(application: &adw::Application) {
         backups_group: backups_group.clone(),
         backups,
         active_backup_row: Rc::new(RefCell::new(None)),
+        active_backup_row_activity: Rc::new(RefCell::new(None)),
         updating_form: Rc::new(Cell::new(false)),
         autosave_pending: Rc::new(Cell::new(false)),
         snapshots,
@@ -962,9 +979,9 @@ fn build_ui(application: &adw::Application) {
         add_server_open_action(row, &widgets);
         add_server_delete_button(row, &widgets);
     }
-    for row in backup_overview_rows.iter() {
-        add_backup_open_action(row, &widgets, &navigation_view);
-        add_backup_run_button(row, &widgets);
+    for (row, row_activity) in backup_overview_rows.iter() {
+        add_backup_open_action(row, row_activity, &widgets, &navigation_view);
+        add_backup_run_button(row, row_activity, &widgets);
         add_backup_delete_button(row, &widgets);
     }
     update_server_dependent_actions(&widgets);
@@ -1119,6 +1136,7 @@ fn prepare_new_server(widgets: &FormWidgets) {
 fn prepare_new_backup(widgets: &FormWidgets) {
     widgets.updating_form.set(true);
     widgets.active_backup_row.borrow_mut().take();
+    widgets.active_backup_row_activity.borrow_mut().take();
     let next = widgets.backups.borrow().len() + 1;
     widgets.backup_id.set_text(&format!("backup-{next}"));
     widgets.archive_name.set_text("home");
@@ -1242,32 +1260,33 @@ fn add_backup_overview_row(
     widgets: &FormWidgets,
     config: &BackupConfig,
     navigation_view: &adw::NavigationView,
-) -> adw::ActionRow {
-    let row = overview_row(
-        "drive-harddisk-symbolic",
-        &config.name,
-        &backup_label(config),
-    );
-    add_backup_open_action(&row, widgets, navigation_view);
-    add_backup_run_button(&row, widgets);
+) -> (adw::ActionRow, BackupRowActivityWidgets) {
+    let (row, row_activity) = backup_overview_row(config);
+    add_backup_open_action(&row, &row_activity, widgets, navigation_view);
+    add_backup_run_button(&row, &row_activity, widgets);
     add_backup_delete_button(&row, widgets);
     remove_row_if_attached(&widgets.backups_group, &widgets.add_backup_button);
     remove_row_if_attached(&widgets.backups_group, &widgets.add_backup_empty_row);
     widgets.backups_group.add(&row);
     widgets.backups_group.add(&widgets.add_backup_button);
     update_server_dependent_actions(widgets);
-    row
+    (row, row_activity)
 }
 
 fn add_backup_open_action(
     row: &adw::ActionRow,
+    row_activity: &BackupRowActivityWidgets,
     widgets: &FormWidgets,
     navigation_view: &adw::NavigationView,
 ) {
     let widgets = widgets.clone();
     let navigation_view = navigation_view.clone();
+    let row_activity = row_activity.clone();
     row.connect_activated(move |row| {
         widgets.active_backup_row.replace(Some(row.clone()));
+        widgets
+            .active_backup_row_activity
+            .replace(Some(row_activity.clone()));
         let name = row.title().to_string();
         if let Some(backup) = backup_by_name(&widgets, &name) {
             load_backup_into_form(&widgets, &backup);
@@ -1276,16 +1295,24 @@ fn add_backup_open_action(
     });
 }
 
-fn add_backup_run_button(row: &adw::ActionRow, widgets: &FormWidgets) {
+fn add_backup_run_button(
+    row: &adw::ActionRow,
+    row_activity: &BackupRowActivityWidgets,
+    widgets: &FormWidgets,
+) {
     let run_button = gtk::Button::from_icon_name("media-playback-start-symbolic");
     run_button.set_tooltip_text(Some("Back Up Now"));
     run_button.add_css_class("flat");
     let widgets = widgets.clone();
     let row_for_run = row.clone();
+    let row_activity = row_activity.clone();
     run_button.connect_clicked(move |_| {
         let name = row_for_run.title().to_string();
         if let Some(backup) = backup_by_name(&widgets, &name) {
             widgets.active_backup_row.replace(Some(row_for_run.clone()));
+            widgets
+                .active_backup_row_activity
+                .replace(Some(row_activity.clone()));
             load_backup_into_form(&widgets, &backup);
             start_operation(&widgets, OperationKind::Backup);
         }
@@ -1359,6 +1386,15 @@ fn delete_backup(widgets: &FormWidgets, row: &adw::ActionRow) {
     };
 
     if removed {
+        if widgets
+            .active_backup_row
+            .borrow()
+            .as_ref()
+            .is_some_and(|active| active == row)
+        {
+            widgets.active_backup_row.borrow_mut().take();
+            widgets.active_backup_row_activity.borrow_mut().take();
+        }
         widgets.backups_group.remove(row);
         update_server_dependent_actions(widgets);
         save_app_settings_or_toast(widgets);
@@ -1606,8 +1642,11 @@ fn upsert_backup_config(
         row.set_title(&config.name);
         row.set_subtitle(&backup_label(config));
     } else if let Some(navigation_view) = navigation_view {
-        let row = add_backup_overview_row(widgets, config, navigation_view);
+        let (row, row_activity) = add_backup_overview_row(widgets, config, navigation_view);
         widgets.active_backup_row.replace(Some(row));
+        widgets
+            .active_backup_row_activity
+            .replace(Some(row_activity));
     }
 
     updated_existing
@@ -2483,6 +2522,69 @@ fn overview_row(icon_name: &str, title: &str, subtitle: &str) -> adw::ActionRow 
     row
 }
 
+fn backup_overview_row(config: &BackupConfig) -> (adw::ActionRow, BackupRowActivityWidgets) {
+    let row = overview_row(
+        "drive-harddisk-symbolic",
+        &config.name,
+        &backup_label(config),
+    );
+    let status_label = gtk::Label::builder()
+        .xalign(0.0)
+        .css_classes(["caption", "dim-label"])
+        .build();
+    let progress_bar = gtk::ProgressBar::builder()
+        .show_text(false)
+        .width_request(170)
+        .build();
+    progress_bar.set_pulse_step(0.08);
+    let container = gtk::Box::builder()
+        .orientation(gtk::Orientation::Vertical)
+        .spacing(4)
+        .valign(gtk::Align::Center)
+        .visible(false)
+        .build();
+    container.append(&status_label);
+    container.append(&progress_bar);
+    row.add_suffix(&container);
+
+    (
+        row,
+        BackupRowActivityWidgets {
+            container,
+            status_label,
+            progress_bar,
+        },
+    )
+}
+
+fn begin_backup_row_activity(widgets: &BackupRowActivityWidgets, phase: &str) {
+    widgets.container.set_visible(true);
+    widgets.status_label.set_text(phase);
+    widgets.progress_bar.set_fraction(0.0);
+    widgets.progress_bar.pulse();
+}
+
+fn update_backup_row_activity(
+    widgets: &BackupRowActivityWidgets,
+    activity: &BackupActivity,
+) -> bool {
+    widgets.status_label.set_text(&activity.phase);
+    if let Some(fraction) = activity.fraction() {
+        widgets.progress_bar.set_fraction(fraction);
+        true
+    } else {
+        false
+    }
+}
+
+fn finish_backup_row_activity(widgets: &BackupRowActivityWidgets, status: &str, success: bool) {
+    widgets.container.set_visible(true);
+    widgets.status_label.set_text(status);
+    widgets
+        .progress_bar
+        .set_fraction(if success { 1.0 } else { 0.0 });
+}
+
 fn overview_server_subtitle(label: &str) -> String {
     if label.trim().is_empty() {
         "No server configured".into()
@@ -3037,6 +3139,11 @@ fn wildcard_match(pattern: &str, value: &str) -> bool {
 fn start_operation(widgets: &FormWidgets, kind: OperationKind) {
     set_active_activity(widgets, kind);
     let activity_widgets = widgets.active_activity.borrow().clone();
+    let backup_row_activity = if matches!(kind, OperationKind::Backup) {
+        widgets.active_backup_row_activity.borrow().clone()
+    } else {
+        None
+    };
     let update_activity_panel = !is_browse_operation(kind);
     let operation = match build_operation(widgets, kind) {
         Ok(operation) => operation,
@@ -3065,19 +3172,27 @@ fn start_operation(widgets: &FormWidgets, kind: OperationKind) {
     if update_activity_panel {
         activity_widgets.progress_bar.set_fraction(0.0);
         activity_widgets.progress_bar.pulse();
-        activity_widgets.phase_label.set_text("Running");
+        activity_widgets.phase_label.set_text(kind.running_phase());
         activity_widgets
             .metrics_label
-            .set_text(&operation.command.display_for_logs());
+            .set_text("Waiting for client output");
         activity_widgets.warning_label.set_visible(false);
-        activity_widgets.details_row.set_visible(false);
-        activity_widgets.details_row.set_expanded(false);
+        activity_widgets
+            .details_row
+            .set_visible(matches!(kind, OperationKind::Restore));
+        activity_widgets
+            .details_row
+            .set_expanded(matches!(kind, OperationKind::Restore));
         activity_widgets.log_buffer.set_text("");
+    }
+    if let Some(row_activity) = backup_row_activity.as_ref() {
+        begin_backup_row_activity(row_activity, kind.running_phase());
     }
 
     let (sender, receiver) = mpsc::channel();
     std::thread::spawn(move || {
         let mut activity = BackupActivity::new();
+        activity.phase = kind.running_phase().into();
         let result = run_command_streaming_cancelable(
             &operation.command,
             &operation.environment,
@@ -3094,6 +3209,7 @@ fn start_operation(widgets: &FormWidgets, kind: OperationKind) {
     });
 
     let widgets = widgets.clone();
+    let mut determinate_progress = false;
     glib::timeout_add_local(Duration::from_millis(150), move || {
         let mut finished = false;
         let mut refresh_archives = false;
@@ -3102,7 +3218,10 @@ fn start_operation(widgets: &FormWidgets, kind: OperationKind) {
                 OperationMessage::Line { line, activity } => {
                     if update_activity_panel {
                         append_log_line(&activity_widgets.log_buffer, &line);
-                        update_activity(&activity_widgets, &activity);
+                        determinate_progress |= update_activity(&activity_widgets, &activity);
+                    }
+                    if let Some(row_activity) = backup_row_activity.as_ref() {
+                        update_backup_row_activity(row_activity, &activity);
                     }
                 }
                 OperationMessage::Finished { result, activity } => {
@@ -3126,6 +3245,9 @@ fn start_operation(widgets: &FormWidgets, kind: OperationKind) {
                                 update_activity(&activity_widgets, &activity);
                                 activity_widgets.phase_label.set_text(status);
                                 activity_widgets.progress_bar.set_fraction(1.0);
+                            }
+                            if let Some(row_activity) = backup_row_activity.as_ref() {
+                                finish_backup_row_activity(row_activity, status, output.success());
                             }
                             refresh_archives = output.success()
                                 && matches!(kind, OperationKind::ListSnapshots)
@@ -3155,6 +3277,9 @@ fn start_operation(widgets: &FormWidgets, kind: OperationKind) {
                             activity_widgets.metrics_label.set_text(&error.to_string());
                             append_log_line(&activity_widgets.log_buffer, &error.to_string());
                             activity_widgets.details_row.set_visible(true);
+                            if let Some(row_activity) = backup_row_activity.as_ref() {
+                                finish_backup_row_activity(row_activity, status, false);
+                            }
                         }
                     }
                 }
@@ -3166,8 +3291,13 @@ fn start_operation(widgets: &FormWidgets, kind: OperationKind) {
             }
             glib::ControlFlow::Break
         } else {
-            if update_activity_panel {
+            if update_activity_panel && !determinate_progress {
                 activity_widgets.progress_bar.pulse();
+            }
+            if let Some(row_activity) = backup_row_activity.as_ref() {
+                if !determinate_progress {
+                    row_activity.progress_bar.pulse();
+                }
             }
             glib::ControlFlow::Continue
         }
@@ -3197,16 +3327,19 @@ fn set_buttons_sensitive(widgets: &FormWidgets, sensitive: bool) {
     widgets.cancel_restore_button.set_sensitive(false);
 }
 
-fn update_activity(widgets: &ActivityWidgets, activity: &BackupActivity) {
+fn update_activity(widgets: &ActivityWidgets, activity: &BackupActivity) -> bool {
     widgets.phase_label.set_text(&activity.phase);
     widgets.metrics_label.set_text(&activity.summary());
-    let _ = activity.fraction();
+    let determinate = activity.fraction().inspect(|fraction| {
+        widgets.progress_bar.set_fraction(*fraction);
+    });
     if activity.warnings > 0 {
         widgets
             .warning_label
             .set_text(&format!("{} warnings. See details.", activity.warnings));
         widgets.warning_label.set_visible(true);
     }
+    determinate.is_some()
 }
 
 fn append_log_line(buffer: &gtk::TextBuffer, line: &str) {
