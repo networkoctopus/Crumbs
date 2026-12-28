@@ -97,10 +97,13 @@ Status legend:
    - Done: dry run and backup use metadata change detection and server-managed retention.
    - Done: raw PBS output is tucked into Details in the Backup tab while the main view shows compact status, progress, processed/uploaded amounts, and warnings.
    - Done: multiple source folders and archive names can be configured for one backup job.
-   - Next: add per-backup runtime state to the main view. Starting a backup from either the detail page or its play button should show a blue progress bar in that backup row, disable conflicting actions, and finish with success/failure/canceled status.
+   - Done: per-backup runtime state appears in the main view. Starting a backup from either the detail page or its play button shows progress in that backup row and finishes with success/failure/canceled status.
+   - Done: activity phase text appears once, with metrics below the progress bar rather than a summary that repeats the phase.
+   - Done: `BackupActivity::fraction()` drives determinate progress; the bar pulses only while progress is genuinely indeterminate.
+   - Confirmed gap: PBS normally does not descend into mounted subdirectories because `--all-file-systems` defaults to false, but it reads the mount-point entry's metadata first. A mounted filesystem such as a UTM shared directory can therefore abort the backup when reading its xattrs returns `EPERM`.
+   - Next: add a default-enabled Mounted Folders option to Suggested Exclusions. Detect mount points beneath each source at preflight/run time and generate PBS backup-root-relative exclusions, without persisting document-portal token paths.
+   - Next: explain that disabling the suggestion retains mount-point entries but does not make PBS traverse their contents; any future mounted-filesystem backup support must be an explicit advanced option.
    - Next: show last successful backup time and last result in each backup row after the runtime state is persisted.
-   - Next: remove duplicated activity text: the phase should appear once, with metrics below the progress bar rather than a summary that repeats the phase.
-   - Next: apply `BackupActivity::fraction()` to the progress bar when PBS provides a determinate fraction; pulse only while progress is genuinely indeterminate.
    - Next: run client-managed prune after successful backup when enabled.
 
 8. Restore UI: Partial
@@ -137,7 +140,7 @@ Status legend:
 These slices group related work so each change can be developed and tested on
 its own branch before reaching `testing`.
 
-### 1. Unified backup and restore operation feedback
+### 1. Unified backup and restore operation feedback (Completed)
 
 Introduce a shared operation-state model that identifies the affected backup,
 operation type, phase, determinate/indeterminate progress, result, warnings, and
@@ -155,15 +158,26 @@ Acceptance criteria:
   feedback even when the CLI supplies no percentage.
 - Success, failure, and cancellation leave an unambiguous final state.
 
-### 2. Restore usability and selection
+### 2. Backup exclusions and restore selection
 
-Polish the current restore layout and replace Path Patterns with a selection
-model users can understand. A short interim change may hide patterns under an
-Advanced section with examples; the complete slice should browse catalog
-folders/files and generate safe PBS patterns internally.
+Make Suggested Exclusions safe for home directories containing mounted folders,
+polish the current restore layout, and replace Path Patterns with selection
+models users can understand. Mounted folders should be detected dynamically so
+portal paths are never stored as exclusion rules. A short interim restore
+change may hide patterns under an Advanced section with examples; the complete
+slice should browse catalog folders/files and generate safe PBS patterns
+internally.
 
 Acceptance criteria:
 
+- Suggested Exclusions offers Mounted Folders and enables it by default for new
+  and migrated backups.
+- Each run detects mount points below every selected source and excludes the
+  mount-point entry with a pattern relative to that backup root.
+- UTM/virtiofs shared directories that deny xattr reads no longer abort a
+  default home backup, and the generated exclusion is visible to the user.
+- The UI explains that PBS already avoids traversing other filesystems by
+  default and that this suggestion also omits the mount-point entry itself.
 - The Restore button has clear vertical separation from the preceding fields.
 - The default action restores the complete selected archive.
 - Selecting particular paths does not require knowledge of PBS glob syntax.
